@@ -1,0 +1,47 @@
+name: Publish Windows downloads
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency: public-windows-release
+jobs:
+  publish:
+    if: github.repository == 'zonloin33/TMDReview-version'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish both files before advertising the new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?$ ]]
+          update="TMDReview-${tag#v}.exe"
+          test -s INSTALL.exe
+          test -s "$update"
+          endpoint="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$endpoint/contents/version.txt?ref=main")
+          previous=$(jq -r .content <<< "$current" | base64 -d | sed -n '1p')
+          [[ "$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" INSTALL.exe "$update" --verify-tag --draft --title "TMD 도면 검토 $tag" \
+              --notes "처음 설치할 때는 INSTALL.exe, 기존 프로그램을 업데이트할 때는 $update 파일을 사용하세요."
+          fi
+          release=$(gh api "$endpoint/releases" | jq -ce --arg tag "$tag" '.[] | select(.tag_name==$tag)')
+          for file in INSTALL.exe "$update"; do
+            actual=$(jq -r --arg name "$file" '.assets[] | select(.name==$name and .state=="uploaded") | .digest' <<< "$release")
+            expected=$(sha256sum "$file" | cut -d' ' -f1)
+            [[ "$actual" == "sha256:$expected" ]]
+          done
+          if [[ $(jq -r .draft <<< "$release") == true ]]; then
+            gh release edit "$tag" --draft=false --latest
+          fi
+          [[ $(gh api "$endpoint/releases/latest" --jq .tag_name) == "$tag" ]]
+          content=$(printf '%s\n%s\n' "$tag" "$expected" | base64 -w0)
+          gh api --method PUT "$endpoint/contents/version.txt" -f branch=main \
+            -f message="$tag" -f content="$content" -f sha="$(jq -r .sha <<< "$current")" --silent
+
