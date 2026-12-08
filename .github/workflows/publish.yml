@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Publish both files before advertising the new version
+      - name: Verify the application bundle and legacy installer before publishing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -23,16 +23,17 @@ jobs:
           update="TMDReview-${tag#v}.exe"
           test -s INSTALL.exe
           test -s "$update"
+          [[ "$(sha256sum app.zip | cut -d' ' -f1)" == "$(cat app.sha256)" ]]
           endpoint="repos/$GITHUB_REPOSITORY"
           current=$(gh api "$endpoint/contents/version.txt?ref=main")
           previous=$(jq -r .content <<< "$current" | base64 -d | sed -n '1p')
           [[ "$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" INSTALL.exe "$update" --verify-tag --draft --title "TMD 도면 검토 $tag" \
-              --notes "처음 설치할 때는 INSTALL.exe, 기존 프로그램을 업데이트할 때는 $update 파일을 사용하세요."
+            gh release create "$tag" INSTALL.exe "$update" app.zip --verify-tag --draft --title "TMD 도면 검토 $tag" \
+              --notes "처음 설치할 때는 INSTALL.exe를 사용하세요. v0.5.4부터는 프로그램에서 자동 업데이트합니다. 이전 버전에서 전환할 때만 $update 파일이 필요합니다."
           fi
           release=$(gh api "$endpoint/releases" | jq -ce --arg tag "$tag" '.[] | select(.tag_name==$tag)')
-          for file in INSTALL.exe "$update"; do
+          for file in app.zip INSTALL.exe "$update"; do
             actual=$(jq -r --arg name "$file" '.assets[] | select(.name==$name and .state=="uploaded") | .digest' <<< "$release")
             expected=$(sha256sum "$file" | cut -d' ' -f1)
             [[ "$actual" == "sha256:$expected" ]]
