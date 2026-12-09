@@ -13,27 +13,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the application bundle and legacy installer before publishing
+      - name: Verify the application bundle and installer before publishing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           [[ "$tag" =~ ^v[0-9]{1,5}\.[0-9]{1,5}(\.[0-9]{1,5})?$ ]]
-          update="TMDReview-${tag#v}.exe"
           test -s INSTALL.exe
-          test -s "$update"
           [[ "$(sha256sum app.zip | cut -d' ' -f1)" == "$(cat app.sha256)" ]]
           endpoint="repos/$GITHUB_REPOSITORY"
           current=$(gh api "$endpoint/contents/version.txt?ref=main")
           previous=$(jq -r .content <<< "$current" | base64 -d | sed -n '1p')
           [[ "$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" INSTALL.exe "$update" app.zip --verify-tag --draft --title "TMD 도면 검토 $tag" \
+            gh release create "$tag" INSTALL.exe app.zip --verify-tag --draft --title "TMD 도면 검토 $tag" \
               --notes $'- 처음 설치할 때는 **INSTALL.exe**를 내려받아 실행하세요.\n- 이후에는 프로그램 홈 화면에서 **업데이트** 버튼을 누르면 자동으로 업데이트됩니다.'
           fi
           release=$(gh api "$endpoint/releases" | jq -ce --arg tag "$tag" '.[] | select(.tag_name==$tag)')
-          for file in app.zip INSTALL.exe "$update"; do
+          for file in app.zip INSTALL.exe; do
             actual=$(jq -r --arg name "$file" '.assets[] | select(.name==$name and .state=="uploaded") | .digest' <<< "$release")
             expected=$(sha256sum "$file" | cut -d' ' -f1)
             [[ "$actual" == "sha256:$expected" ]]
@@ -42,7 +40,7 @@ jobs:
             gh release edit "$tag" --draft=false --latest
           fi
           [[ $(gh api "$endpoint/releases/latest" --jq .tag_name) == "$tag" ]]
-          content=$(printf '%s\n%s\n' "$tag" "$expected" | base64 -w0)
+          content=$(printf '%s\n%s\n' "$tag" "$(cat app.sha256)" | base64 -w0)
           gh api --method PUT "$endpoint/contents/version.txt" -f branch=main \
             -f message="$tag" -f content="$content" -f sha="$(jq -r .sha <<< "$current")" --silent
 
