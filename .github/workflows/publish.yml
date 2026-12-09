@@ -30,7 +30,7 @@ jobs:
           [[ "$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" INSTALL.exe "$update" app.zip --verify-tag --draft --title "TMD 도면 검토 $tag" \
-              --notes "처음 설치할 때는 INSTALL.exe를 사용하세요. v0.5.4부터는 프로그램에서 자동 업데이트합니다. 이전 버전에서 전환할 때만 $update 파일이 필요합니다."
+              --notes $'- 처음 설치할 때는 **INSTALL.exe**를 내려받아 실행하세요.\n- 이후에는 프로그램 홈 화면에서 **업데이트** 버튼을 누르면 자동으로 업데이트됩니다.'
           fi
           release=$(gh api "$endpoint/releases" | jq -ce --arg tag "$tag" '.[] | select(.tag_name==$tag)')
           for file in app.zip INSTALL.exe "$update"; do
